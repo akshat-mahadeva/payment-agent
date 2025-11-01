@@ -1,65 +1,190 @@
-import Image from "next/image";
+"use client";
 
-export default function Home() {
+import { useChat } from "@ai-sdk/react";
+import {
+  DefaultChatTransport,
+  lastAssistantMessageIsCompleteWithApprovalResponses,
+  type ToolUIPart,
+} from "ai";
+import { CheckIcon, XIcon } from "lucide-react";
+import {
+  Confirmation,
+  ConfirmationRequest,
+  ConfirmationAccepted,
+  ConfirmationRejected,
+  ConfirmationActions,
+  ConfirmationAction,
+} from "@/components/ai-elements/confirmation";
+import { Response } from "@/components/ai-elements/response";
+import { useState } from "react";
+import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
+import Link from "next/link";
+
+type PaymentInput = {
+  amount: number;
+  recipient: string;
+  confirm?: boolean;
+};
+
+type PaymentToolUIPart = ToolUIPart<{
+  payment: {
+    input: PaymentInput;
+    output: { success: boolean; message: string };
+  };
+}>;
+
+const PaymentChat = () => {
+  const [input, setInput] = useState("");
+  const { messages, sendMessage, status, addToolApprovalResponse } = useChat({
+    sendAutomaticallyWhen: lastAssistantMessageIsCompleteWithApprovalResponses,
+    transport: new DefaultChatTransport({
+      api: "/api/payment",
+    }),
+  });
+
   return (
-    <div className="flex min-h-screen items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex min-h-screen w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
+    <div className="max-w-4xl w-full mx-auto p-6 relative h-[600px] rounded-md border flex flex-col gap-6">
+      <div className="flex flex-1 flex-col gap-4 space-y-4">
+        {messages.length === 0 && (
+          <div className="my-auto p-5 text-center">
+            <h1 className="text-xl font-semibold font-sans mb-2">
+              AI-Powered Payment Processing
+            </h1>
+            <p className="text-sm text-muted-foreground">
+              This chat is powered by an AI agent that uses a payment tool to
+              process payments. Built with{" "}
+              <Link
+                href={"https://v6.ai-sdk.dev/docs/introduction"}
+                className="hover:underline text-blue-500"
+              >
+                AI SDK 6 beta
+              </Link>{" "}
+              , this chat is an example of how AI can be used to automate tasks.
+            </p>
+          </div>
+        )}
+        {messages.map((message) => (
+          <div key={message.id}>
+            {message.parts.map((part, index) => {
+              // handle payment tool parts
+              if (part.type === "tool-payment") {
+                const paymentPart = part as PaymentToolUIPart;
+                return (
+                  <div key={index} className=" my-2 flex flex-col gap-2 w-fit">
+                    {paymentPart?.approval && (
+                      <Confirmation
+                        approval={paymentPart.approval}
+                        state={paymentPart.state}
+                      >
+                        <div>
+                          <ConfirmationRequest>
+                            This tool wants to process a payment:
+                            <br />
+                            Amount: <code>${paymentPart.input?.amount}</code>
+                            <br />
+                            Recipient:{" "}
+                            <code>{paymentPart.input?.recipient}</code>
+                            <br />
+                            Do you approve this action?
+                          </ConfirmationRequest>
+                          <ConfirmationAccepted>
+                            <CheckIcon className="size-4 mb-2 text-blue-500" />
+                            <span>You approved this tool execution</span>
+                          </ConfirmationAccepted>
+                          <ConfirmationRejected>
+                            <XIcon className="size-4 text-destructive mb-2" />
+                            <span>You rejected this tool execution</span>
+                          </ConfirmationRejected>
+                        </div>
+                        <ConfirmationActions>
+                          <ConfirmationAction
+                            variant="outline"
+                            onClick={() =>
+                              addToolApprovalResponse({
+                                id: paymentPart.approval!.id,
+                                approved: false,
+                              })
+                            }
+                          >
+                            Reject
+                          </ConfirmationAction>
+                          <ConfirmationAction
+                            variant="default"
+                            onClick={() =>
+                              addToolApprovalResponse({
+                                id: paymentPart.approval!.id,
+                                approved: true,
+                              })
+                            }
+                          >
+                            Approve
+                          </ConfirmationAction>
+                        </ConfirmationActions>
+                      </Confirmation>
+                    )}
+
+                    {paymentPart?.output && (
+                      <Response>
+                        {paymentPart.output.success
+                          ? paymentPart.output.message
+                          : `Error: ${paymentPart.output.message}`}
+                      </Response>
+                    )}
+                  </div>
+                );
+              }
+
+              // handle text parts
+              if (part.type === "text" && message.role === "assistant") {
+                return (
+                  <Response key={index} className=" text-sm">
+                    {part.text}
+                  </Response>
+                );
+              }
+
+              if (part.type === "text" && message.role === "user") {
+                return (
+                  <div
+                    className=" p-2 bg-primary text-primary-foreground rounded-lg w-fit px-4 text-sm"
+                    key={index}
+                  >
+                    {part.text}
+                  </div>
+                );
+              }
+
+              return null;
+            })}
+          </div>
+        ))}
+      </div>
+
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (input.trim()) {
+            sendMessage({ text: input });
+            setInput("");
+          }
+        }}
+        className="flex items-center gap-2"
+      >
+        <Input
+          value={input}
+          onChange={(e) => setInput(e.target.value)}
+          disabled={status !== "ready"}
+          placeholder="Say something..."
         />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the page.tsx file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
+        <div>
+          <Button type="submit" disabled={status !== "ready"}>
+            Submit
+          </Button>
         </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={16}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
-      </main>
+      </form>
     </div>
   );
-}
+};
+
+export default PaymentChat;
